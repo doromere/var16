@@ -29,8 +29,16 @@ public partial class App : Application
     private static IServiceProvider BuildServices()
     {
         var sc = new ServiceCollection();
-        sc.AddDbContextFactory<AppDbContext>(o => o.UseMySql(AppSettings.ConnectionString,
-            ServerVersion.Create(10, 4, 0, Pomelo.EntityFrameworkCore.MySql.Infrastructure.ServerType.MariaDb)));
+        var connStr = AppSettings.ConnectionString;
+        if (AppSettings.IsSqlite)
+        {
+            sc.AddDbContextFactory<AppDbContext>(o => o.UseSqlite(connStr));
+        }
+        else
+        {
+            sc.AddDbContextFactory<AppDbContext>(o => o.UseMySql(connStr,
+                ServerVersion.Create(10, 4, 0, Pomelo.EntityFrameworkCore.MySql.Infrastructure.ServerType.MariaDb)));
+        }
         sc.AddSingleton<IPasswordHasher, PasswordHasher>();
         sc.AddSingleton<IValidationService, ValidationService>();
         sc.AddSingleton<IOrderCalculationService>(_ => new OrderCalculationService(new PricingOptions()));
@@ -48,7 +56,15 @@ public partial class App : Application
             p.GetRequiredService<IOrderStateMachine>(), p.GetRequiredService<IDocumentNumberGenerator>(),
             p.GetRequiredService<IValidationService>()));
         sc.AddSingleton<IDialogService, DialogService>();
-        return sc.BuildServiceProvider();
+        var sp = sc.BuildServiceProvider();
+
+        if (AppSettings.IsSqlite)
+        {
+            using var db = sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext();
+            DatabaseSeeder.EnsureCreatedAndSeed(db);
+        }
+
+        return sp;
     }
 
     private void ShowLogin(IClassicDesktopStyleApplicationLifetime desktop)
